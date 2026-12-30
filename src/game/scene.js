@@ -6,6 +6,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GUNS, MED, ARMOR, cast } from '../../shared/sim.js';
+import { makeSoldier, makeGun, muzzle, GUN_HEIGHT } from './soldier.js';
 
 const PINK = '#ff4fa3', CYAN = '#3fe3ff', AMBER = '#ffb638', ROOF = '#2a2160';
 export const COLORS = ['#ff7eb6', '#ffc94d', '#58e6c4', '#7fb2ff', '#ff8f5c', '#c792ff', '#e8f06a', '#f3f0ff'], BOT = '#b9c2e8';
@@ -75,34 +76,33 @@ export function makeScene(canvas, touch) {
   }
 
   /* ---------- people ---------- */
-  const G = { leg: new THREE.BoxGeometry(0.2, 0.5, 0.22).translate(0, -0.25, 0), body: new THREE.CapsuleGeometry(0.34, 0.42, 4, 12), head: new THREE.SphereGeometry(0.31, 16, 12), visor: new THREE.BoxGeometry(0.16, 0.14, 0.42), square: new THREE.BoxGeometry(0.52, 0.46, 0.52), pack: new THREE.BoxGeometry(0.26, 0.46, 0.46), ring: new THREE.RingGeometry(0.62, 0.74, 32).rotateX(-Math.PI / 2) }, DARK = solid('#1d1547'), skins = new Map();
-  const skin = (c) => { if (!skins.has(c)) skins.set(c, solid(c, { emissive: c, emissiveIntensity: 0.16 })); return skins.get(c); }, SIZES = [[0.62, 0.15], [0.7, 0.2], [0.62, 0.3], [1.15, 0.14]], gunLit = SHOT.map((c) => lit(c, 1.2)), eyes = lit('#c9f6ff', 1.3), botEyes = lit('#ff4a5e', 1.5);
-  const makeGun = (k) => { const g = new THREE.Group(), [l, w] = SIZES[k], b = new THREE.Mesh(box, DARK), s = new THREE.Mesh(box, gunLit[k]); b.scale.set(l, 0.2, w); b.position.x = l / 2; s.scale.set(l * 0.8, 0.07, w * 1.08); s.position.set(l / 2, 0.06, 0); g.add(b, s); return g; };
+  const DARK = solid('#1d1547'), ring = new THREE.RingGeometry(0.62, 0.74, 32).rotateX(-Math.PI / 2), SIZE = 1.08;
   const label = (text, color) => { const t = paint(320, 56, (g, w, h) => { g.font = '600 34px Familjen, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 8; g.strokeStyle = 'rgba(16,9,48,.9)'; g.lineJoin = 'round'; g.strokeText(text, w / 2, h / 2); g.fillStyle = color; g.fillText(text, w / 2, h / 2); }); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true, fog: false })); s.scale.set(3.1, 0.54, 1); s.renderOrder = 6; return s; };
   const bar = (c) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ color: c, depthTest: false, fog: false })); s.center.set(0, 0.5); s.renderOrder = 5; return s; };
-  let folk = [], mine = -1;
+  let folk = [];
   function people(list, seat) {
-    folk.forEach((f) => { scene.remove(f.g); f.g.traverse((o) => { if (o.isSprite) { o.material.map && o.material.map.dispose(); o.material.dispose(); } }); }); mine = seat;
+    folk.forEach((f) => { scene.remove(f.g); f.man.dispose(); f.g.traverse((o) => { if (o.isSprite || o.userData.own) { o.material.map && o.material.map !== glowMap && o.material.map.dispose(); o.material.dispose(); } }); });
     folk = list.map((p, i) => {
-      const g = new THREE.Group(), turn = new THREE.Group(), c = skin(colorOf(i, p.bot)), mesh = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; return m; };
-      const l = mesh(G.leg, DARK, 0, 0.55, 0.17), r = mesh(G.leg, DARK, 0, 0.55, -0.17), body = mesh(G.body, c, 0, 0.98, 0), head = mesh(p.bot ? G.square : G.head, p.bot ? c : c, 0.02, 1.72, 0), face = mesh(G.visor, p.bot ? botEyes : eyes, p.bot ? 0.21 : 0.22, 1.74, 0), hand = new THREE.Group(); hand.position.set(0.24, 1.06, 0.26); const guns = GUNS.map((_, k) => { const q = makeGun(k); q.visible = !k; hand.add(q); return q; });
-      turn.add(l, r, body, head, face, hand); if (p.bot) turn.add(mesh(box, DARK, 0, 2.08, 0)); else turn.add(mesh(G.pack, DARK, -0.36, 1.08, 0)); if (p.bot) turn.children[turn.children.length - 1].scale.set(0.05, 0.3, 0.05);
-      const blob = new THREE.Mesh(flat, new THREE.MeshBasicMaterial({ map: glowMap, color: '#05021c', transparent: true, opacity: touch ? 0.75 : 0.35, depthWrite: false })); blob.scale.set(1.9, 1, 1.9); blob.position.y = 0.08; g.add(turn, blob); if (i === seat) { const q = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false })); q.position.y = 0.1; g.add(q); }
-      const tag = i === seat ? null : label(p.name, p.bot ? '#c3c9e6' : '#ffffff'), back = bar('#130a38'), hp = bar(i === seat ? '#7dff9b' : '#ff5c7a'), sh = bar('#59d9ff'); if (tag) { tag.position.y = 2.95; g.add(tag); } g.add(back, hp, sh); g.visible = false; g.scale.setScalar(1.08); scene.add(g); return { g, turn, l, r, hand, guns, back, hp, sh, walk: 0, px: 0, pz: 0, kick: 0, flash: 0, body, c, gone: false };
+      const g = new THREE.Group(), man = makeSoldier(colorOf(i, p.bot), !!p.bot, SHOT), under = (m) => { m.userData.own = true; g.add(m); return m; }; man.root.scale.setScalar(SIZE); g.add(man.root);
+      const blob = under(new THREE.Mesh(flat, new THREE.MeshBasicMaterial({ map: glowMap, color: '#05021c', transparent: true, opacity: touch ? 0.75 : 0.35, depthWrite: false }))); blob.scale.set(1.9, 1, 1.9); blob.position.y = 0.08; if (i === seat) under(new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false }))).position.y = 0.1;
+      const tag = i === seat ? null : label(p.name, p.bot ? '#c3c9e6' : '#ffffff'), back = bar('#130a38'), hp = bar(i === seat ? '#7dff9b' : '#ff5c7a'), sh = bar('#59d9ff'); if (tag) { tag.position.y = 3.05; g.add(tag); } g.add(back, hp, sh);
+      const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true })); flash.visible = false; g.add(flash);
+      g.visible = false; scene.add(g); return { g, man, tag, back, hp, sh, flash, lit: 0, last: null };
     });
   }
-  const white = lit('#ffffff', 1.4);
+  // p is null for somebody who is out or out of sight. Somebody who has just gone down finishes falling first.
   function pose(i, p, dt) {
-    const f = folk[i]; if (!f) return; if (!p) { f.g.visible = false; return; }
-    if (!f.g.visible) { f.px = p.x; f.pz = p.z; } f.g.visible = true; f.g.position.set(p.x, 0, p.z); f.turn.rotation.y = -p.a; const v = Math.hypot(p.x - f.px, p.z - f.pz) / Math.max(dt, 0.001); f.px = p.x; f.pz = p.z; f.walk += Math.min(v, 9) * dt * 1.9; const s = Math.sin(f.walk) * Math.min(1, v / 5) * 0.75; f.l.rotation.z = s; f.r.rotation.z = -s; f.turn.position.y = Math.abs(Math.sin(f.walk)) * Math.min(1, v / 5) * 0.07;
-    f.turn.rotation.z = p.dashing ? -0.35 : 0; if (p.dashing) spark(p.x, 0.9, p.z, colorOf(i, false), 1, 0.6); f.guns.forEach((g, k) => { g.visible = k === p.gun; }); f.kick = Math.max(0, f.kick - dt * 7); f.hand.position.x = 0.24 - f.kick * 0.22; f.flash = Math.max(0, f.flash - dt); f.body.material = f.flash > 0 ? white : f.c;
-    const w = 1.5, k = p.hp / 100; f.back.scale.set(w + 0.1, 0.24, 1); f.back.position.set(-w / 2 - 0.05, 2.5, 0); f.hp.scale.set(Math.max(0.001, w * k), 0.14, 1); f.hp.position.set(-w / 2, 2.5, 0); f.sh.visible = p.shield > 0; f.sh.scale.set(Math.max(0.001, (w * p.shield) / 50), 0.07, 1); f.sh.position.set(-w / 2, 2.66, 0);
+    const f = folk[i]; if (!f) return; const falling = f.man.falling; if (falling) p = f.man.down ? null : f.last; if (!p) { if (f.g.visible && !falling) f.man.reset(); f.g.visible = false; return; }
+    f.last = p; f.g.visible = true; f.g.position.set(p.x, 0, p.z); f.man.update(p, dt); if (p.dashing && !falling) spark(p.x, 0.8, p.z, colorOf(i, false), 1, 0.6);
+    f.lit = Math.max(0, f.lit - dt); f.flash.visible = f.lit > 0; if (f.flash.visible) { const m = muzzle(p.gun) * SIZE + 0.1, w = 0.9 + Math.random() * 0.7; f.flash.position.set(Math.cos(p.a) * m, GUN_HEIGHT, Math.sin(p.a) * m); f.flash.scale.set(w, w, 1); f.flash.material.color.set(SHOT[p.gun]); }
+    const w = 1.5, k = p.hp / 100, show = !falling && !p.cheer; f.back.visible = f.hp.visible = show; if (f.tag) f.tag.visible = !falling; f.back.scale.set(w + 0.1, 0.24, 1); f.back.position.set(-w / 2 - 0.05, 2.62, 0); f.hp.scale.set(Math.max(0.001, w * k), 0.14, 1); f.hp.position.set(-w / 2, 2.62, 0); f.sh.visible = show && p.shield > 0; f.sh.scale.set(Math.max(0.001, (w * p.shield) / 50), 0.07, 1); f.sh.position.set(-w / 2, 2.78, 0);
   }
+  function die(i, dx, dz) { const f = folk[i]; if (f && f.last && f.g.visible) f.man.die(dx, dz); }
 
   /* ---------- things lying about ---------- */
   const items = new Map(), itemLit = { [MED]: lit('#7dff9b', 1.1), [ARMOR]: lit('#59d9ff', 1.1) }, gem = new THREE.OctahedronGeometry(0.42), pad = new THREE.CylinderGeometry(0.62, 0.7, 0.1, 6);
   function addItem([id, kind, x, z]) {
-    const g = new THREE.Group(), spin = new THREE.Group(), c = GUNS[kind] ? SHOT[kind] : kind === MED ? '#7dff9b' : '#59d9ff'; if (GUNS[kind]) { const q = makeGun(kind); q.scale.setScalar(1.5); q.position.x = -SIZES[kind][0] * 0.75; spin.add(q); } else if (kind === MED) { for (const [a, b] of [[0.72, 0.24], [0.24, 0.72]]) { const m = new THREE.Mesh(box, itemLit[MED]); m.scale.set(a, b, 0.24); spin.add(m); } } else spin.add(new THREE.Mesh(gem, itemLit[ARMOR]));
+    const g = new THREE.Group(), spin = new THREE.Group(), c = GUNS[kind] ? SHOT[kind] : kind === MED ? '#7dff9b' : '#59d9ff'; if (GUNS[kind]) { const q = makeGun(kind, SHOT); q.scale.setScalar(1.7); q.position.x = -(muzzle(kind) - 0.55) * 0.85; spin.add(q); } else if (kind === MED) { for (const [a, b] of [[0.72, 0.24], [0.24, 0.72]]) { const m = new THREE.Mesh(box, itemLit[MED]); m.scale.set(a, b, 0.24); spin.add(m); } } else spin.add(new THREE.Mesh(gem, itemLit[ARMOR]));
     const p = new THREE.Mesh(pad, DARK); p.position.y = 0.05; const l = glow(c, 3, 0.55); l.position.y = 0.11; spin.position.y = 0.95; g.add(spin, p, l); g.position.set(x, 0, z); g.userData = { spin, l, kind, x, z }; scene.add(g); items.set(id, g);
   }
   function dropItem(id) { const g = items.get(id); if (!g) return; const { x, z, kind } = g.userData; for (let i = 0; i < 8; i++) spark(x, 1, z, GUNS[kind] ? SHOT[kind] : kind === MED ? '#7dff9b' : '#59d9ff', 1, 3); g.userData.l.material.dispose(); scene.remove(g); items.delete(id); }
@@ -112,12 +112,14 @@ export function makeScene(canvas, touch) {
   let shots = [], sparks = [];
   function spark(x, y, z, color, n = 1, v = 5) { for (let i = 0; i < n && sparks.length < NS; i++) { const a = Math.random() * 6.283; sparks.push({ x, y, z, vx: Math.cos(a) * v * Math.random(), vy: Math.random() * v * 0.9, vz: Math.sin(a) * v * Math.random(), t: 0.25 + Math.random() * 0.35, c: color, s: 0.09 + Math.random() * 0.1 }); } }
   const color = SHOT.map((c) => new THREE.Color(c).multiplyScalar(1.15));
-  function shoot(e, local) { if (shots.length < NB) shots.push({ id: e.id, o: e.p, x: e.x, z: e.z, dx: Math.cos(e.a), dz: Math.sin(e.a), left: GUNS[e.gun].range, gun: e.gun, local, age: 0 }); const f = folk[e.p]; if (f) f.kick = 1; }
-  function hit(e, meHit) { let i = shots.findIndex((s) => s.id === e.id); if (i < 0) { let best = 9; shots.forEach((s, k) => { const d = Math.hypot(s.x - e.x, s.z - e.z); if (s.local && s.o === e.by && d < best) { best = d; i = k; } }); } if (i >= 0) shots.splice(i, 1); spark(e.x, 1.1, e.z, '#ffffff', 5, 6); const f = folk[e.p]; if (f) f.flash = 0.07; if (meHit) shake = Math.min(1, shake + 0.35); }
-  const burst = (x, z, c) => { spark(x, 1, z, c, 34, 11); spark(x, 1, z, '#ffffff', 14, 7); };
+  function shoot(e, local) { const dx = Math.cos(e.a), dz = Math.sin(e.a), f = folk[e.p]; if (f) { f.man.fire(e.gun); f.lit = 0.05; }
+    // Shots count from the middle of whoever fires, but look right coming out of the gun, unless that is already through a wall.
+    const m = muzzle(e.gun) * SIZE, t = map ? cast(map, e.x, e.z, dx * m, dz * m) : 1; if (t < 1) { spark(e.x + dx * m * t, GUN_HEIGHT, e.z + dz * m * t, SHOT[e.gun], 4, 5); return; } if (shots.length < NB) shots.push({ id: e.id, o: e.p, x: e.x + dx * m, z: e.z + dz * m, dx, dz, left: GUNS[e.gun].range - m, gun: e.gun, local, age: 0 }); }
+  function hit(e, meHit) { let i = shots.findIndex((s) => s.id === e.id); if (i < 0) { let best = 9; shots.forEach((s, k) => { const d = Math.hypot(s.x - e.x, s.z - e.z); if (s.local && s.o === e.by && d < best) { best = d; i = k; } }); } if (i >= 0) shots.splice(i, 1); spark(e.x, GUN_HEIGHT, e.z, '#ffffff', 5, 6); const f = folk[e.p]; if (f) f.man.hit(); if (meHit) shake = Math.min(1, shake + 0.35); }
+  const burst = (x, z, c) => { spark(x, 1.2, z, c, 16, 8); spark(x, 1.2, z, '#ffffff', 8, 6); };
 
   /* ---------- the camera ---------- */
-  let shake = 0, fx = 0, fz = 0, angle = 0.6, near = 0, time = 0, slowFor = 0, frames = 0; const ray = new THREE.Raycaster(), ground = new THREE.Plane(UP, -1);
+  let shake = 0, fx = 0, fz = 0, angle = 0.6, near = 0, time = 0, slowFor = 0, frames = 0; const ray = new THREE.Raycaster(), ground = new THREE.Plane(UP, -GUN_HEIGHT);
   function size() { W = canvas.clientWidth; H = canvas.clientHeight; if (!W || !H) return; gl.setPixelRatio(ratio); gl.setSize(W, H, false); if (composer) { composer.setPixelRatio(ratio); composer.setSize(W, H); } cam.aspect = W / H; cam.updateProjectionMatrix(); }
   new ResizeObserver(size).observe(canvas); size();
   // focus: { x, z } to follow, or null to circle the roof. side: how far to the right the middle of the picture should sit.
@@ -128,8 +130,8 @@ export function makeScene(canvas, touch) {
     shake = Math.max(0, shake - dt * 2.6); const s = shake * shake * 0.5; cam.position.set(fx + ox * (1 - k) + (Math.random() - 0.5) * s, oy * (1 - k) + 19.5 * wide * k, fz + oz * (1 - k) + 13 * wide * k + (Math.random() - 0.5) * s); cam.lookAt(fx, (1 - k) * -1 + k * 0.5, fz - (1 - k) * r * 0.3); cam.setViewOffset(W, H, -side * W, 0, W, H);
     sun.position.set(fx + 16, 34, fz + 14); sun.target.position.set(fx, 0, fz);
     for (const g of items.values()) { g.userData.spin.rotation.y = time * 1.8; g.userData.spin.position.y = 0.98 + Math.sin(time * 2.4 + g.userData.x) * 0.12; }
-    shots = shots.filter((b) => { const v = GUNS[b.gun].speed, len = Math.min(b.left, v * dt), t = map ? cast(map, b.x, b.z, b.dx * len, b.dz * len) : 1; b.x += b.dx * len * t; b.z += b.dz * len * t; b.left -= len; b.age += dt; if (t < 1) spark(b.x, 1.1, b.z, SHOT[b.gun], 4, 5); return t === 1 && b.left > 0.01; });
-    shots.forEach((b, i) => { const l = Math.min(b.gun === 3 ? 4.5 : 1.3, 0.3 + b.age * GUNS[b.gun].speed), w = b.gun === 3 ? 0.17 : 0.12; shotMesh.setMatrixAt(i, M.compose(V.set(b.x - (b.dx * l) / 2, 1.1, b.z - (b.dz * l) / 2), Q.setFromAxisAngle(UP, -Math.atan2(b.dz, b.dx)), new THREE.Vector3(l, w, w))); shotMesh.setColorAt(i, color[b.gun]); });
+    shots = shots.filter((b) => { const v = GUNS[b.gun].speed, len = Math.min(b.left, v * dt), t = map ? cast(map, b.x, b.z, b.dx * len, b.dz * len) : 1; b.x += b.dx * len * t; b.z += b.dz * len * t; b.left -= len; b.age += dt; if (t < 1) spark(b.x, GUN_HEIGHT, b.z, SHOT[b.gun], 4, 5); return t === 1 && b.left > 0.01; });
+    shots.forEach((b, i) => { const l = Math.min(b.gun === 3 ? 4.5 : 1.3, 0.3 + b.age * GUNS[b.gun].speed), w = b.gun === 3 ? 0.17 : 0.12; shotMesh.setMatrixAt(i, M.compose(V.set(b.x - (b.dx * l) / 2, GUN_HEIGHT, b.z - (b.dz * l) / 2), Q.setFromAxisAngle(UP, -Math.atan2(b.dz, b.dx)), new THREE.Vector3(l, w, w))); shotMesh.setColorAt(i, color[b.gun]); });
     shotMesh.count = shots.length; shotMesh.instanceMatrix.needsUpdate = true; shotMesh.instanceColor.needsUpdate = true;
     sparks = sparks.filter((p) => { p.t -= dt; p.vy -= 16 * dt; p.x += p.vx * dt; p.y = Math.max(0.08, p.y + p.vy * dt); p.z += p.vz * dt; return p.t > 0; }); sparks.forEach((p, i) => { const q = p.s * Math.min(1, p.t * 5); sparkMesh.setMatrixAt(i, M.compose(V.set(p.x, p.y, p.z), Q.identity(), new THREE.Vector3(q, q, q))); sparkMesh.setColorAt(i, C.set(p.c).multiplyScalar(1.3)); });
     sparkMesh.count = sparks.length; sparkMesh.instanceMatrix.needsUpdate = true; sparkMesh.instanceColor.needsUpdate = true;
@@ -140,7 +142,7 @@ export function makeScene(canvas, touch) {
   function zone(z) { zoneU.c.value.set(z.x, z.z, z.r); zoneU.n.value.set(z.nx, z.nz, z.nr); zoneWall.position.x = z.x; zoneWall.position.z = z.z; const r = Math.max(z.r, 0.01); zoneWall.scale.set(r, 1, r); }
   return {
     load(m, list, folks, seat) { for (const id of [...items.keys()]) { scene.remove(items.get(id)); items.delete(id); } shots = []; sparks = []; load(m); list.forEach(addItem); people(folks, seat); },
-    addItem, dropItem, pose, shoot, hit, burst, zone, draw, size,
+    addItem, dropItem, pose, die, shoot, hit, burst, zone, draw, size,
     pot(text, sym) { const t = sym || ticker; if (text === pot && t === ticker) return; pot = text; ticker = t; drawBoard(); }, redraw: drawBoard,
     aim(px, py) { ray.setFromCamera(V.set((px / W) * 2 - 1, 1 - (py / H) * 2, 0), cam); const o = new THREE.Vector3(); return ray.ray.intersectPlane(ground, o) ? [o.x, o.z] : null; },
     onScreen(x, y, z) { V.set(x, y, z).project(cam); return [((V.x + 1) / 2) * W, ((1 - V.y) / 2) * H]; }, get info() { return { calls: gl.info.render.calls, tris: gl.info.render.triangles, plain: !composer, ratio }; },

@@ -16,18 +16,18 @@ const count = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
 function toShow() { if (fight) fight.close(); fight = null; const s = makeShow({ on: (e) => happen(e, s) }); fight = s; folk = new Map(); items = new Map(s.items.map((i) => [i[0], i])); scene.load(s.map, s.items, s.people, -1); }
 function toRound(r) {
   if (fight) fight.close(); round = r; const m = { ...r.map, blocks: r.map.blocks.map(([x0, x1, z0, z1, kind]) => ({ x0, x1, z0, z1, kind, low: kind === 'glass' })) }; round.world = m; items = new Map(r.items.map((i) => [i[0], i])); left = r.out.filter((x) => !x).length; scene.load(m, r.items, r.people, seat); scene.zone({ x: 0, z: 0, r: 999, nx: 0, nz: 0, nr: 0 });
-  $('feed').replaceChildren(); zone = null; wasClosing = false; eye = -1; outAs = 0; const f = makeFight({ map: m, seat, input, on: (e) => happen(e, f) }); fight = f; startAt = performance.now() + (r.left || 0); beeped = 4;
+  $('feed').replaceChildren(); seen.clear(); zone = null; wasClosing = false; eye = -1; outAs = 0; const f = makeFight({ map: m, seat, input, on: (e) => happen(e, f) }); fight = f; startAt = performance.now() + (r.left || 0); beeped = 4;
 }
 
 // Something happened in the fight, on the server's word or, for your own shots and dashes, this page's.
 function happen(e, from) {
   if (from !== fight) return; const show = !!fight.show, me = folk.get(seat) || folk.get(eye), quiet = show || !me;
-  if (e.k === 'shot') { if (!show && e.p === seat && !e.local) return; const f = folk.get(e.p), a = e.local && f ? { ...e, x: f.x + Math.cos(e.a) * 0.9, z: f.z + Math.sin(e.a) * 0.9 } : e; scene.shoot(a, e.local); if (!quiet) sound.shot(e.gun, e.x - me.x, e.z - me.z, e.p === seat); }
+  if (e.k === 'shot') { if (!show && e.p === seat && !e.local) return; const f = folk.get(e.p), a = e.local && f ? { ...e, x: f.x, z: f.z } : e; scene.shoot(a, e.local); if (!quiet) sound.shot(e.gun, e.x - me.x, e.z - me.z, e.p === seat); }
   else if (e.k === 'dash') sound.dash();
   else if (e.k === 'hit') { scene.hit(e, !show && e.p === seat); if (show) return; if (e.by === seat) { sound.land(); damage(e); } if (e.p === seat) { sound.hurt(); $('hurt').classList.remove('on'); void $('hurt').offsetWidth; $('hurt').classList.add('on'); } }
   else if (e.k === 'item') { const i = [e.id, e.kind, e.x, e.z]; if (items.has(e.id)) return; items.set(e.id, i); scene.addItem(i); } else if (e.k === 'take') { items.delete(e.id); scene.dropItem(e.id); if (!show && e.p === seat) sound.take(); }
   else if (e.k === 'kill') {
-    const p = folk.get(e.p), who = (show ? fight : round).people[e.p]; if (p) scene.burst(p.x, p.z, colorOf(e.p, who.bot)); if (show || round.out[e.p]) return; round.out[e.p] = 1; if (e.by >= 0) round.kills[e.by]++; left = e.left;
+    const p = folk.get(e.p), who = (show ? fight : round).people[e.p]; if (p) { const k = e.by >= 0 && !e.zone && folk.get(e.by); scene.burst(p.x, p.z, colorOf(e.p, who.bot)); if (k) scene.die(e.p, p.x - k.x, p.z - k.z); else scene.die(e.p, -Math.cos(p.a), -Math.sin(p.a)); } if (show || round.out[e.p]) return; round.out[e.p] = 1; if (e.by >= 0) round.kills[e.by]++; left = e.left;
     const li = el('li', e.p === seat || e.by === seat ? 'me' : ''); if (e.by >= 0) li.append(el('b', '', nameOf(e.by)), e.zone ? ' and the zone got ' : ' got ', el('b', '', e.p === seat ? 'you' : nameOf(e.p))); else li.append(el('b', '', nameOf(e.p)), e.p === seat ? ' were caught by the zone' : ' was caught by the zone'); $('feed').prepend(li); while ($('feed').children.length > 4) $('feed').lastChild.remove(); setTimeout(() => li.remove(), 6000);
     if (e.by === seat) { sound.kill(); shout(e.p === seat ? '' : 'Got ' + round.people[e.p].name); } if (e.p === seat) { outAs = e.left + 1; sound.out(); input.release(); say(''); } render();
   }
@@ -121,12 +121,14 @@ function hud() {
   } else $('swap').hidden = true;
   drawMini(at);
 }
-let was = performance.now(), showGone = 0;
+let was = performance.now(), showGone = 0; const seen = new Map();
 function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(0.1, Math.max(0.001, (now - was) / 1000)); was = now; if (!fight) return;
-  const f = fight.frame(dt); folk = f.folk; const list = (fight.show ? fight : round).people; for (let i = 0; i < list.length; i++) scene.pose(i, !fight.show && round.out[i] && i !== f.eye ? null : folk.get(i), dt); if (f.zone) scene.zone(f.zone);
+  const f = fight.frame(dt); folk = f.folk; const list = (fight.show ? fight : round).people, won = !fight.show && phase === 'over' ? over.winner : -1; if (won < 0) for (const [i, p] of folk) seen.set(i, p);
+  // When it is over the winner stays, celebrating, after the server has stopped saying where everybody is.
+  if (won >= 0 && seen.has(won) && !round.out[won]) folk.set(won, { ...(folk.get(won) || seen.get(won)), dashing: false, cheer: true }); for (let i = 0; i < list.length; i++) { const p = folk.get(i); scene.pose(i, !fight.show && round.out[i] && i !== f.eye ? null : p && fight.show && fight.done ? { ...p, cheer: true } : p, dt); } if (f.zone) scene.zone(f.zone);
   if (fight.show) { if (fight.done && (showGone += dt) > 3) { showGone = 0; toShow(); } scene.draw(dt, null, innerWidth > 860 ? 0.17 : 0); }
-  else { eye = f.eye; const at = alive() ? folk.get(seat) : folk.get(eye); let to = at ? { x: at.x, z: at.z } : frame.at || { x: 0, z: 0 }; frame.at = to; if (at && alive()) to = { x: at.x + Math.cos(at.a) * 1.6, z: at.z + Math.sin(at.a) * 1.6 }; if (phase === 'live') hud(); scene.draw(dt, to, frame.side = (frame.side || 0) + ((alive() || innerWidth <= 860 ? 0 : 0.13) - (frame.side || 0)) * Math.min(1, dt * 5)); }
+  else { eye = f.eye; const at = won >= 0 ? folk.get(won) : alive() ? folk.get(seat) : folk.get(eye); let to = at ? { x: at.x, z: at.z } : frame.at || { x: 0, z: 0 }; frame.at = to; if (at && alive()) to = { x: at.x + Math.cos(at.a) * 1.6, z: at.z + Math.sin(at.a) * 1.6 }; if (phase === 'live') hud(); scene.draw(dt, to, frame.side = (frame.side || 0) + ((alive() || innerWidth <= 860 ? 0 : 0.13) - (frame.side || 0)) * Math.min(1, dt * 5)); }
   const l = ends ? Math.max(0, ends - now) : 0; set('count', phase === 'lobby' && ends ? String(Math.ceil(l / 1000)) : '');
   if (phase === 'live' && !fight.show && startAt) { const s = Math.ceil((startAt - now) / 1000); if (s < beeped && s >= 0) { beeped = s; if (s > 0) { shout(String(s), 1200); sound.beep(); } else { shout(seat >= 0 ? 'Go!' : '', 900); sound.beep(true); startAt = 0; } } }
 }
