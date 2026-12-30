@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!--HEAD-->
+<link rel="preload" href="/fonts/chango.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css?b=%B%">
+</head>
+<body class="game">
+<header><a class="brand" href="/">SOLBR</a><nav><span id="watching"></span><button type="button" class="t" id="sound">Sound on</button><a href="/rules">How it works</a><a id="buy" hidden target="_blank" rel="noopener">Trade the coin</a></nav></header>
+<main>
+<div class="stage"><canvas id="board" role="img" aria-label="The rug, seen from above, with everybody standing on it"></canvas><div id="count" aria-hidden="true"></div></div>
+<div class="side">
+  <section class="pot" aria-label="Prize"><strong id="prize">&hellip;</strong><p id="prizesub" hidden></p></section>
+  <section class="now"><h1 id="head" role="status">Finding the rug&hellip;</h1><p id="sub"></p><div class="track"><i id="bar"></i></div>
+    <div id="moves" hidden><div class="modes" role="group" aria-label="Kind of move"><button type="button" data-mode="step" aria-pressed="true">Step</button><button type="button" data-mode="shove" aria-pressed="false">Shove</button></div>
+      <div class="pad"><button type="button" data-d="0">&#9650;</button><button type="button" data-d="3">&#9664;</button><button type="button" id="brace">Brace</button><button type="button" data-d="1">&#9654;</button><button type="button" data-d="2">&#9660;</button></div>
+      <p class="keys">Tap next to yourself on the rug, or use the arrow keys. Shift and an arrow shoves, space braces.</p></div>
+    <form id="enter" hidden autocomplete="off"><label id="namebox">Your name<input id="name" maxlength="14" placeholder="Optional"></label><button class="b main" id="join">Join the round</button></form>
+    <p id="note" role="status"></p>
+    <div class="sign"><button type="button" class="b" id="wallet">Sign in with a wallet</button><p id="why">Only needed to win the prize. It&rsquo;s a free signature, never a transaction.</p></div></section>
+  <ul id="feed" class="feed" aria-label="Who went out"></ul>
+  <section id="peoplebox" hidden><h2 id="peoplehead">Who&rsquo;s in</h2><ul id="people" class="people"></ul></section>
+  <section id="paidbox" hidden><h2 id="paidsum"></h2><ul id="payouts" class="rows"></ul></section>
+  <section id="leadbox" hidden><h2>Most wins</h2><ul id="leaders" class="rows"></ul></section>
+</div></main>
+<script src="/game.js?b=%B%"></script></body></html>
