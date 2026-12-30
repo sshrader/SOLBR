@@ -13,7 +13,7 @@ export function makeFight({ map, seat, on, input }) {
     ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/play'); ws.binaryType = 'arraybuffer';
     ws.onmessage = (m) => {
       if (typeof m.data === 'string') { for (const e of JSON.parse(m.data)) on(e); return; }
-      const v = readView(new DataView(m.data)), t = v.tick * DT, now = performance.now() / 1000; view = v; const s = t - now; shift = shift === null || s > shift ? s : shift + (s - shift) * 0.01; // the quickest arrivals say what time it is over there
+      const v = readView(new DataView(m.data)), t = v.tick * DT, now = performance.now() / 1000; if (view && !view.tick && v.tick) { shift = null; seen.clear(); } view = v; const s = t - now; shift = shift === null || s > shift ? s : shift + (s - shift) * 0.01; // the quickest arrivals say what time it is over there
       for (const p of v.folk) note(p.id, t, p); if (v.id === seat && v.alive) { if (sent.has(v.ack)) { const d = performance.now() - sent.get(v.ack); ping = ping ? ping * 0.9 + d * 0.1 : d; for (const k of sent.keys()) if (k <= v.ack) sent.delete(k); } if (!me) me = makePredictor(map, seat, v, seq); me.correct(v); } else { if (me) { seq = me.seq; me = null; } note(v.id, t, { id: v.id, x: v.x, z: v.z, a: v.a, hp: v.hp, shield: v.shield, gun: v.gun, dashing: v.dash > 0 }); }
     };
     ws.onclose = (e) => { if (!closed && e.code !== 4000) setTimeout(() => { if (!closed) connect(); }, 600); if (me) seq = me.seq; me = null; };
@@ -23,9 +23,10 @@ export function makeFight({ map, seat, on, input }) {
     get me() { return me; }, get view() { return view; }, get ping() { return ping; }, close() { closed = true; if (ws) ws.close(); },
     frame(dt) {
       const out = new Map(), now = performance.now() / 1000; let k = 1;
-      if (shift !== null) { const t = now + shift - LATE; for (const [id, l] of seen) { const n = l[l.length - 1]; if (t - n.t > 0.35) continue; let i = l.length - 1; while (i > 0 && l[i - 1].t > t) i--; const b = l[i], a = l[i - 1] || b, q = b.t > a.t ? Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t))) : 1; out.set(id, { ...b, x: a.x + (b.x - a.x) * q, z: a.z + (b.z - a.z) * q, a: mix(a.a, b.a, q) }); } }
+      if (shift !== null) { const t = now + shift - LATE; for (const [id, l] of seen) { const n = l[l.length - 1]; if (t - n.t > 0.35) if (!(view && view.tick === 0)) continue; let i = l.length - 1; while (i > 0 && l[i - 1].t > t) i--; const b = l[i], a = l[i - 1] || b, q = b.t > a.t ? Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t))) : 1; out.set(id, { ...b, x: a.x + (b.x - a.x) * q, z: a.z + (b.z - a.z) * q, a: mix(a.a, b.a, q) }); } }
       if (me) {
-        spare = Math.min(spare + dt, 0.15); while (spare >= DT) { spare -= DT; const foes = [...out.values()].filter((p) => p.id !== seat), wait = me.body.wait, r = me.step(input.read(me.at(1), foes)); if (ws.readyState === 1) { ws.send(packInput(r.seq, r.input)); sent.set(r.seq, performance.now()); if (sent.size > 90) sent.delete(sent.keys().next().value); } if (r.shot) r.shot.dirs.forEach((a) => on({ k: 'shot', p: seat, x: me.body.x, z: me.body.z, a, gun: r.shot.gun, local: true })); if (me.body.wait > wait) on({ k: 'dash' }); }
+        if (!view.tick) spare = 0; // nobody moves until the landing is over
+        spare = view.tick ? Math.min(spare + dt, 0.15) : 0; while (spare >= DT) { spare -= DT; const foes = [...out.values()].filter((p) => p.id !== seat), wait = me.body.wait, r = me.step(input.read(me.at(1), foes)); if (ws.readyState === 1) { ws.send(packInput(r.seq, r.input)); sent.set(r.seq, performance.now()); if (sent.size > 90) sent.delete(sent.keys().next().value); } if (r.shot) r.shot.dirs.forEach((a) => on({ k: 'shot', p: seat, x: me.body.x, z: me.body.z, a, gun: r.shot.gun, local: true })); if (me.body.wait > wait) on({ k: 'dash' }); }
         k = spare / DT; me.ease(dt); const b = me.body, p = me.at(k); out.set(seat, { id: seat, ...p, a: b.a, hp: view.hp, shield: view.shield, gun: b.gun, dashing: b.dash > 0 });
       }
       return { folk: out, zone: view && view.zone, eye: view ? view.id : -1 };

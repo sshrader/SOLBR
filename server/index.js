@@ -36,7 +36,7 @@ const treasury = makeTreasury({ coins: launch.coins, log, onChange: () => { clea
 const recordStore = store('rounds-' + cfg().cluster + '.json'), rec = Object.assign({ n: 0, rounds: [], players: {} }, recordStore.read());
 const arena = makeArena({
   cast, tell, online, first: Math.max(rec.n, treasury.lastRound()) + 1, // a round number is never used twice, because prizes are filed under it
-  cfg: { lobbyMs: num('LOBBY_SECONDS', 25, 0.05, 600) * 1000, overMs: num('OVER_SECONDS', 11, 0.05, 120) * 1000, readyMs: num('READY_SECONDS', 3, 0, 30) * 1000, rate: num('SIM_RATE', 1, 0.1, 200), least: off('BOTS') ? 2 : 1, fill: off('BOTS') ? 2 : num('FILL_TO', 12, 2, 32), max: num('MAX_PLAYERS', 24, 2, 32), perIp: num('PER_IP', 2, 1, 1000) },
+  cfg: { lobbyMs: num('LOBBY_SECONDS', 25, 0.05, 600) * 1000, overMs: num('OVER_SECONDS', 11, 0.05, 120) * 1000, readyMs: num('READY_SECONDS', 4, 0, 30) * 1000, rate: num('SIM_RATE', 1, 0.1, 200), least: off('BOTS') ? 2 : 1, fill: off('BOTS') ? 2 : num('FILL_TO', 12, 2, 32), max: num('MAX_PLAYERS', 24, 2, 32), perIp: num('PER_IP', 2, 1, 1000) },
   prize: () => ({ damage: num('PRIZE_DAMAGE', 30, 0, 1000), pot: treasury.pot(), ...treasury.prize() }),
   onEnd(r) {
     // The money first. If the prize cannot be written down this throws, and the page is told it stays in the pot.
@@ -109,10 +109,10 @@ function file(req, res, f, extra) {
   if (/\.(js|css|svg)$/.test(ext) && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) { const k = f + etag; if (!zipped.has(k)) zipped.set(k, zlib.gzipSync(fs.readFileSync(f))); h['Content-Encoding'] = 'gzip'; h.Vary = 'Accept-Encoding'; res.writeHead(200, h); return res.end(zipped.get(k)); }
   res.writeHead(200, h); res.end(fs.readFileSync(f));
 }
-const TITLES = { index: 'SOLBR: last one on the roof', rules: 'How SOLBR works', office: 'Office' };
+const TITLES = { index: 'SOLBR: last one standing', rules: 'How SOLBR works', office: 'Office' };
 function page(req, res, name, who) {
-  let html = fs.readFileSync(path.join(PUBLIC, name + '.html'), 'utf8'); const t = TITLES[name], d = 'A battle royale shooter on the rooftops of a neon city. Free to play in your browser. The coin\u2019s fees are the prize.', base = baseUrl(req);
-  html = html.replace('<!--HEAD-->', () => `<title>${esc(t)}</title><meta name="description" content="${esc(d)}"><meta property="og:title" content="${esc(t)}"><meta property="og:description" content="${esc(d)}"><meta property="og:url" content="${esc(base)}"><meta name="twitter:card" content="summary"><meta name="theme-color" content="#1c1250"><link rel="icon" href="/favicon.svg" type="image/svg+xml">`).split('%B%').join(BUILD);
+  let html = fs.readFileSync(path.join(PUBLIC, name + '.html'), 'utf8'); const t = TITLES[name], d = 'A battle royale shooter on an island of fields, forests and villages. Free to play in your browser. The coin\u2019s fees are the prize.', base = baseUrl(req);
+  html = html.replace('<!--HEAD-->', () => `<title>${esc(t)}</title><meta name="description" content="${esc(d)}"><meta property="og:title" content="${esc(t)}"><meta property="og:description" content="${esc(d)}"><meta property="og:url" content="${esc(base)}"><meta name="twitter:card" content="summary"><meta name="theme-color" content="#18231c"><link rel="icon" href="/favicon.svg" type="image/svg+xml">`).split('%B%').join(BUILD);
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache', ...PAGE, ...(who ? {} : { 'Set-Cookie': cookieFor(req, { id: crypto.randomBytes(9).toString('hex') }) }) }); res.end(html);
 }
 
@@ -123,7 +123,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/') return page(req, res, 'index', who); if (p === '/rules') return page(req, res, 'rules', who); if (p === '/office' || p === '/admin') return page(req, res, 'office', who);
       if (p === '/api/health') return send(res, 200, { ok: true });
       if (p === '/api/stream') return who ? stream(req, res, who) : send(res, 401, { error: 'Reload the page.' });
-      if (p === '/api/state') return send(res, 200, hello(who || { id: '' }));
+      if (p === '/api/state') return send(res, 200, { ...hello(who || { id: '' }), round: undefined });
       if (p === '/api/rounds') return send(res, 200, rec.rounds.slice().reverse());
       if ((m = /^\/api\/round\/(\d+)$/.exec(p))) { const r = rec.rounds.find((x) => x.n === Number(m[1])); return r ? send(res, 200, r) : send(res, 404, { error: 'That round is not kept any more.' }); }
       if ((m = /^\/images\/([a-f0-9]{16}\.png)$/.exec(p))) return file(req, res, path.join(IMG_DIR, m[1]), { 'Access-Control-Allow-Origin': '*' });

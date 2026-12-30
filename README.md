@@ -1,10 +1,10 @@
 # SOLBR
 
-**Last one on the roof.** A battle royale shooter on the rooftops of a neon city, in the browser, on computers and phones. Free to play, and the coin's creator fees are the prize.
+**Last one standing.** A battle royale shooter on an island of fields, forests and villages, in the browser, on computers and phones. Free to play, and the coin's creator fees are the prize.
 
-Everybody starts with a Blaster. Find a Rapid, a Scatter or a Rail, dash out of the way, stay inside the closing ring, outlast the rest. Up to 24 players by default, a minute or two a round.
+Everybody parachutes in with a Blaster. Search the houses, barns and camps for a Rapid, a Scatter or a Rail, use the trees and walls, watch for supply drops, stay inside the closing ring, outlast the rest. Up to 24 players by default, two to three minutes a round. Every round is a new island, 160 to 224 metres across depending on how many play.
 
-The game before this one, a turn-based one on a flying rug, is on the `last-one-on-the-rug` branch.
+Earlier versions are on their own branches: `neon-rooftops` (the same shooter on a small city roof) and `last-one-on-the-rug` (turn-based).
 
 ## Try it
 
@@ -74,12 +74,12 @@ The prize is fixed when the round starts. At the end it goes to the best placed 
 - The server plays the round thirty times a second and has the last word on every step and hit. Pages only say which buttons are down.
 - Your own character moves at once: the page runs the same movement code (`shared/sim.js`) and checks itself against the server's answer. `test/lag.test.js` measures the two at pings up to 250 ms.
 - Everybody else is shown a tenth of a second late, so they glide instead of jumping.
-- 24 players and 100 people watching took under a tenth of one CPU core and about 100 MB in a local test, and each page received about 10 KB a second.
+- 24 players and 100 people watching took under a tenth of one CPU core and about 100 MB in a local test, and each page received about 3 KB a second.
 - A slow graphics card gets a plainer picture by itself. `SOLBR.stats` in the browser's console shows your ping.
 
 ## Cheating
 
-The server gives a changed page nothing extra: no faster running or shooting, and no positions of people out of sight range (it does include people nearby behind cover). People who only watch see the round four seconds late.
+The server gives a changed page nothing extra: no faster running or shooting, and no positions of people out of sight range (it does include people nearby behind trees and rocks, but not people inside a house you can't see into). People who only watch see the round four seconds late.
 
 What it can't stop is a script that aims, or friends teaming up, or one person with several aged wallets and connections. So mainnet starts in `review`, and the office shows each winner's shots, hit rate and knockouts next to the button that pays them.
 
@@ -96,7 +96,7 @@ Giving away money by playing a game is regulated in many places, and the rules t
 | `server/arena.js`, `bots.js` | Lobby, the thirty-a-second loop, results, house bots |
 | `server/treasury.js` | The prize wallet: claiming, the pot, paying. The only file that touches the key |
 | `server/index.js`, `launch.js`, `core.js` | Routes and live updates, the launcher's server side, settings and sessions |
-| `src/game/` | The page: `scene.js` (everything you see), `fight.js` and `predict.js` (network), `input.js`, `sound.js`, `main.js` |
+| `src/game/` | The page: `world.js` (the island), `soldier.js` (soldiers, guns, animation), `scene.js` (camera, light, effects), `fight.js` and `predict.js` (network), `input.js`, `sound.js`, `main.js` |
 | `src/office.js`, `src/launch/` | The office, and the launch code from Degen4 with its checks before signing |
 
 `npm test` runs the simulation, lag, prize wallet and server tests. `npm run test:guard` checks the launch guards against the real SDKs.

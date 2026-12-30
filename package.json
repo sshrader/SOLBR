@@ -2,7 +2,7 @@
   "name": "solbr",
   "version": "0.1.0",
   "private": true,
-  "description": "SOLBR: last one on the roof. A battle royale shooter where a coin's creator fees are the prize.",
+  "description": "SOLBR: last one standing. A battle royale shooter where a coin's creator fees are the prize.",
   "scripts": {
     "build": "node build.mjs",
     "start": "node server/index.js",

@@ -10,9 +10,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 export const GUN_HEIGHT = 1.45; // how high shots fly
 const HIPS = 0, CHEST = 1, HEAD = 2, UP = [3, 5], FORE = [4, 6], THIGH = [7, 10], SHIN = [8, 11], FOOT = [9, 12]; // left, right
 const Y = { hip: 0.93, chest: 1.12, neck: 1.52, shoulder: 1.45 }, ARM = [0.31, 0.3], LEG = [0.43, 0.42], SHOULDER = 0.255, HIPW = 0.125;
-const KIT = '#2a2745', STRAP = '#55507c', CLOTH = '#4b4676', SKIN = '#c98f6b', BOOT = '#1c1930', STEEL = '#7c86ad', JOINT = '#26233c';
+const KIT = '#3b3f30', STRAP = '#847a58', CLOTH = '#7d7a52', SKIN = '#c98f6b', BOOT = '#2b251e', STEEL = '#8d9698', JOINT = '#2c2e30';
 // How much of the player's colour a part takes: PLAIN none, WEAR some, with camouflage, TEAM nearly all.
-const PLAIN = 0, WEAR = 0.5, TEAM = 0.92;
+const PLAIN = 0, WEAR = 0.34, TEAM = 0.92;
 
 /* ---------- building ---------- */
 function dress(geo, color, tint, glow, weigh) {
@@ -67,7 +67,7 @@ function stuff(team, skinned) {
     Object.assign(s.uniforms, u); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 fx; varying vec2 vFx; varying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFx = fx; vRest = position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uTeam; uniform float uFlash; varying vec2 vFx; varying vec3 vRest;')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uTeam, vFx.x); if (vFx.x > .3 && vFx.x < .7) { float q = sin(vRest.x * 26. + sin(vRest.y * 21.) * 1.7) * sin(vRest.y * 23. + vRest.z * 27.); diffuseColor.rgb *= q > .22 ? .58 : q < -.35 ? 1.3 : 1.; }')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rim = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 3.); totalEmissiveRadiance += diffuseColor.rgb * (vFx.y + .1) + uTeam * rim * .42 + vec3(uFlash);');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rim = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 3.); totalEmissiveRadiance += diffuseColor.rgb * (vFx.y + .06) + uTeam * rim * .2 + vec3(uFlash);');
   };
   m.customProgramCacheKey = () => 'solbr-' + !!skinned; return m;
 }

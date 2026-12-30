@@ -1,10 +1,10 @@
-Bungee and Familjen Grotesk, used under the SIL Open Font License 1.1.
+Saira Stencil One and Familjen Grotesk, used under the SIL Open Font License 1.1.
 
-Copyright 2023 The Bungee Project Authors (https://github.com/djrrb/Bungee)
+Copyright 2019 The Saira Stencil Project Authors (https://github.com/Omnibus-Type/Saira/SairaStencil)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
-https://openfontlicense.org
+http://scripts.sil.org/OFL
 
 
 -----------------------------------------------------------
