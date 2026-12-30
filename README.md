@@ -1,10 +1,10 @@
 # SOLBR
 
-**Last one on the rug.** A Solana battle royale on a flying rug that keeps getting pulled. Free to play, and the coin's creator fees are the prize.
+**Last one on the roof.** A battle royale shooter on the rooftops of a neon city, in the browser, on computers and phones. Free to play, and the coin's creator fees are the prize.
 
-Every turn, everybody secretly picks one move: **step**, **shove** or **brace**. All the moves happen at once, then the striped tiles go, with anybody still on them. A shove sends your neighbour two tiles. A brace sends the shover flying instead. Stepping dodges both. Up to 48 players, two to three minutes a round.
+Everybody starts with a Blaster. Find a Rapid, a Scatter or a Rail, dash out of the way, stay inside the closing ring, outlast the rest. Up to 24 players by default, a minute or two a round.
 
-It is built on turns so that ping doesn't matter: the page sends one tiny message a turn and the server answers with one. It also means fast reflexes, human or scripted, win nothing.
+The game before this one, a turn-based one on a flying rug, is on the `last-one-on-the-rug` branch.
 
 ## Try it
 
@@ -13,11 +13,11 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. Bots fill the empty seats. `/office` takes any password in `npm run dev`. Delete `data` to start over.
+Open http://localhost:3000. Join, and bots fill the empty seats. `/office` takes any password in `npm run dev`. Delete `data` to start over.
 
 ## Put it on Railway
 
-1. New Project, Deploy from GitHub repo, `sshrader/SOLBR`. The build and start commands are in `railway.json`. **Run one replica only**, because rounds live in memory.
+1. New Project, Deploy from GitHub repo, `sshrader/SOLBR`. The build and start commands are in `railway.json`. **Run one replica only**, because rounds live in memory. Pick the region nearest your players: ping matters in this one.
 2. Add a **volume** at `/data`. Without it, prizes waiting to be paid are forgotten on every deploy.
 3. On your own computer, run `npm run wallet`. It makes a new prize wallet in `prize-wallet.json`. Back that file up and never commit it.
 4. Set the variables below, then Settings, Networking, Generate Domain, and set `PUBLIC_URL` to that address.
@@ -53,7 +53,8 @@ Set `CLUSTER=mainnet` and `RPC_URL` (a private one). Use a **new** prize wallet 
 | `RESERVE_SOL` | Kept back for network fees. Default 0.02 |
 | `PLATFORM_ID`, `DEVNET_PLATFORM_ID` | LaunchLab only. Create it in the office |
 | `TOKEN_CA`, `TOKEN_SYMBOL` | The coin, if it was launched somewhere else |
-| `TURN_SECONDS`, `LOBBY_SECONDS`, `FILL_TO`, `MAX_PLAYERS` | Defaults 5, 25, 12, 48. `BOTS=off` waits for two people instead |
+| `PRIZE_DAMAGE` | Damage somebody must do in a round to win its prize. Default 30. Stops idle wallets collecting |
+| `LOBBY_SECONDS`, `FILL_TO`, `MAX_PLAYERS` | Defaults 25, 12, 24 (at most 32). `BOTS=off` waits for two people instead |
 | `PINATA_JWT`, `PINATA_GATEWAY` | Pins the coin's picture and details to IPFS. Without it they are served from `/data` |
 
 ## Where the prize comes from
@@ -68,11 +69,19 @@ Each claim is tried on the network first and sent only if it adds to the wallet.
 
 The prize is fixed when the round starts. At the end it goes to the best placed signed-in wallet. The signed transaction is written to `/data` before it is sent, and a new one is made only when the first can no longer land, so a crash or a bad RPC does not pay anybody twice. `test/treasury.test.js` tries that against a node that drops transactions, loses replies and goes away mid-payment.
 
-## Fairness
+## How it stays quick
 
-A fingerprint of the round's random draw is published before the round and the draw itself after it. `/rules` replays a finished round in the browser and compares. The server does see everybody's picks before the turn is played, so players trust you with that.
+- The server plays the round thirty times a second and has the last word on every step and hit. Pages only say which buttons are down.
+- Your own character moves at once: the page runs the same movement code (`shared/sim.js`) and checks itself against the server's answer. `test/lag.test.js` measures the two at pings up to 250 ms.
+- Everybody else is shown a tenth of a second late, so they glide instead of jumping.
+- 24 players and 100 people watching took under a tenth of one CPU core and about 100 MB in a local test, and each page received about 10 KB a second.
+- A slow graphics card gets a plainer picture by itself. `SOLBR.stats` in the browser's console shows your ping.
 
-Four people who know each other can still team up, and so can one person with several aged wallets and connections. That is why mainnet starts in `review`.
+## Cheating
+
+The server gives a changed page nothing extra: no faster running or shooting, and no positions of people out of sight range (it does include people nearby behind cover). People who only watch see the round four seconds late.
+
+What it can't stop is a script that aims, or friends teaming up, or one person with several aged wallets and connections. So mainnet starts in `review`, and the office shows each winner's shots, hit rate and knockouts next to the button that pays them.
 
 ## Before real money
 
@@ -82,11 +91,12 @@ Giving away money by playing a game is regulated in many places, and the rules t
 
 | Path | What |
 |---|---|
-| `shared/game.js` | The rules. Pure and replayable, used by the server, the page and the tests |
-| `server/arena.js`, `bots.js` | Lobby, turns, results, house bots |
+| `shared/sim.js` | The rules: map, movement, guns, ring. Guns and speeds to tune are at the top |
+| `shared/wire.js` | The packed messages between page and server |
+| `server/arena.js`, `bots.js` | Lobby, the thirty-a-second loop, results, house bots |
 | `server/treasury.js` | The prize wallet: claiming, the pot, paying. The only file that touches the key |
 | `server/index.js`, `launch.js`, `core.js` | Routes and live updates, the launcher's server side, settings and sessions |
-| `src/game/` | The page: `draw.js` (the rug), `sound.js`, `main.js` |
+| `src/game/` | The page: `scene.js` (everything you see), `fight.js` and `predict.js` (network), `input.js`, `sound.js`, `main.js` |
 | `src/office.js`, `src/launch/` | The office, and the launch code from Degen4 with its checks before signing |
 
-`npm test` runs the rules, prize wallet and server tests. `npm run test:guard` checks the launch guards against the real SDKs.
+`npm test` runs the simulation, lag, prize wallet and server tests. `npm run test:guard` checks the launch guards against the real SDKs.

@@ -1,104 +1,115 @@
 'use strict';
-// Runs the rounds: a lobby, then turns, then the result, for ever. Knows nothing about HTTP or Solana.
+// Runs the rounds: a lobby, then the fight, then the result, for ever. Knows nothing about HTTP or Solana.
 //
-// Everybody picks a move in secret and the server plays them all at once, so a slow connection costs nothing as long as the pick
-// arrives before the turn ends. Picks are never sent to anybody until the turn is played.
+// Pages send only what their player is pressing. Everything else, where people are, what hits, who is out, is worked out here thirty
+// times a second. Each page is sent only what is near its own player, so there is nothing hidden in the data for a cheat to find.
 const crypto = require('crypto');
-const G = require('../shared/game');
-const { botMove, NAMES } = require('./bots');
+const S = require('../shared/sim'), W = require('../shared/wire');
+const { makeBot, NAMES } = require('./bots');
+const SIGHT = 26, EARSHOT = 34, BURST = 8; // metres, metres, and how many late inputs may be caught up at once
 
-// opts: { cast(event, data), tell(id, event, data), online(id), prize() -> { lamports, need }, onEnd(result), cfg }
+// opts: { cast(event, data), tell(id, event, data), online(id), prize() -> { lamports, need, damage }, onEnd(result), cfg }
 function makeArena(opts) {
-  const c = { lobbyMs: 25000, turnMs: 6000, actMs: 1500, overMs: 12000, quickMs: 2600, least: 1, fill: 12, max: 48, perIp: 2, ...opts.cfg };
-  const queue = new Map(); // id -> { id, name, wallet, ip, eligible, at }
-  let phase = 'lobby', until = 0, n = opts.first || 1, round = null, timer = null, shut = false, lastOver = null, seed = crypto.randomBytes(32).toString('hex');
-  const commit = (s) => crypto.createHash('sha256').update(s).digest('hex');
+  const c = { lobbyMs: 25000, overMs: 11000, readyMs: 3000, fill: 12, least: 1, max: 24, perIp: 2, lateMs: 4000, rate: 1, watchers: 400, ...opts.cfg };
+  const queue = new Map(), lines = new Map(); // lines: visitor id -> their open connection to the fight
+  let phase = 'lobby', until = 0, n = opts.first || 1, round = null, timer = null, loop = null, shut = false, lastOver = null;
   const left = () => (until ? Math.max(0, until - Date.now()) : null);
   const later = (ms, fn) => { clearTimeout(timer); until = Date.now() + ms; timer = setTimeout(() => { try { fn(); } catch (e) { console.error('Round stopped:', e); reset(); } }, ms); };
 
   const person = (q) => ({ name: q.name, bot: !!q.bot, wallet: !!q.eligible });
-  const lobbyView = () => ({ n, left: phase === 'lobby' ? left() : null, max: c.max, fill: c.fill, commit: commit(seed), shut, least: c.least, people: [...queue.values()].slice(0, c.max).map(person), waiting: Math.max(0, queue.size - c.max) });
-  const roundView = () => ({ n: round.n, prize: round.prize, commit: round.commit, left: left(), acting: 0, turnMs: c.turnMs, people: round.seats.map(person), ...G.view(round.g) });
-  // Everything a page needs when it opens or reconnects.
-  function snapshot(id) {
-    const s = round && round.seats.findIndex((x) => x.id === id);
-    return { phase, lobby: lobbyView(), round: round ? roundView() : null, over: phase === 'over' ? lastOver : null, me: { seat: round && s >= 0 ? s : -1, queued: queue.has(id), pick: round && s >= 0 ? round.moves[s] || null : null } };
-  }
-  const lobby = () => opts.cast('lobby', lobbyView());
+  const lobbyView = () => ({ n, left: phase === 'lobby' ? left() : null, max: c.max, fill: c.fill, shut, least: c.least, people: [...queue.values()].slice(0, c.max).map(person), waiting: Math.max(0, queue.size - c.max) });
+  const roundView = () => { const { g } = round; return { n: round.n, prize: round.prize, left: phase === 'live' && !g.ticks ? left() : 0, people: round.seats.map(person), out: g.players.map((p) => (p.alive ? 0 : 1)), kills: g.players.map((p) => p.kills), map: { cells: g.map.cells, half: g.map.half, edge: g.map.edge, blocks: g.map.blocks.map((b) => [b.x0, b.x1, b.z0, b.z1, b.kind]) }, items: [...g.items.values()].map((i) => [i.id, i.kind, i.x, i.z]) }; };
+  const seatOf = (id) => (round ? round.seats.findIndex((x) => x.id === id) : -1);
+  const snapshot = (id) => ({ phase, lobby: lobbyView(), round: round ? roundView() : null, over: phase === 'over' ? lastOver : null, me: { seat: seatOf(id), queued: queue.has(id) } });
 
-  // Only people with the page open get a seat. Somebody who has just reloaded has until the count ends to come back.
-  const here = () => [...queue.values()].filter((q) => opts.online(q.id));
+  /* ---------- the lobby ---------- */
   function consider() {
     if (phase !== 'lobby') return;
     if (shut || queue.size < c.least) { if (until) { clearTimeout(timer); until = 0; } } else if (!until) later(c.lobbyMs, start);
-    lobby();
+    opts.cast('lobby', lobbyView());
   }
   function join(q) {
-    if (shut) return { error: 'The rug is rolled up for now. Come back soon.' };
-    const same = [...queue.values()].filter((x) => x.id !== q.id && x.ip === q.ip);
-    if (same.length >= c.perIp) return { error: 'Only ' + c.perIp + ' players can join from one connection.' };
+    if (shut) return { error: 'The rooftop is closed for now. Come back soon.' };
+    if ([...queue.values()].filter((x) => x.id !== q.id && x.ip === q.ip).length >= c.perIp) return { error: 'Only ' + c.perIp + ' players can join from one connection.' };
     // One seat for each wallet: joining again from another browser moves the seat there.
     if (q.wallet) for (const x of [...queue.values()]) if (x.id !== q.id && x.wallet === q.wallet) { queue.delete(x.id); opts.tell(x.id, 'left', { why: 'Your wallet joined from another window.' }); }
-    queue.set(q.id, { ...q, at: (queue.get(q.id) || q).at || Date.now() });
-    consider(); return { ok: true };
+    queue.set(q.id, q); consider(); return { ok: true };
   }
-  function leave(id) { const had = queue.delete(id); if (had) consider(); return { ok: true }; }
+  function leave(id) { if (queue.delete(id)) consider(); return { ok: true }; }
 
   function start() {
-    const seated = here().slice(0, c.max); for (const q of [...queue.values()]) if (!opts.online(q.id) || seated.includes(q)) queue.delete(q.id);
-    until = 0;
-    if (seated.length < c.least || shut) { for (const q of seated) queue.set(q.id, q); return consider(); }
+    const seated = [...queue.values()].filter((q) => opts.online(q.id)).slice(0, c.max); for (const q of [...queue.values()]) if (!opts.online(q.id) || seated.includes(q)) queue.delete(q.id);
+    until = 0; if (seated.length < c.least || shut) { for (const q of seated) queue.set(q.id, q); return consider(); }
     const seats = seated.map((q) => ({ ...q })), names = NAMES.slice().sort(() => Math.random() - 0.5);
-    for (let i = 0; seats.length < Math.max(c.fill, 2); i++) seats.push({ id: 'bot' + i, name: names[i % names.length] + (i >= names.length ? ' ' + (1 + Math.floor(i / names.length)) : ''), bot: true });
+    for (let i = 0; seats.length < Math.max(c.fill, 2); i++) seats.push({ id: 'bot' + i, name: names[i % names.length] + (i >= names.length ? ' 2' : ''), bot: true, think: makeBot() });
     seats.sort(() => Math.random() - 0.5);
     // The prize is fixed now, and nothing that happens to the pot during the round changes it.
-    const p = opts.prize(), wallets = new Set(seats.filter((x) => x.eligible && x.wallet).map((x) => x.wallet)).size;
-    round = { n, seed, commit: commit(seed), seats, moves: {}, log: [], g: G.newRound(seed, seats.length), prize: { lamports: wallets >= p.need ? p.lamports : 0, pot: p.lamports, need: p.need, wallets } };
-    seed = crypto.randomBytes(32).toString('hex'); phase = 'live';
-    seats.forEach((x, i) => { if (!x.bot) opts.tell(x.id, 'seat', { seat: i }); });
-    later(c.actMs + c.turnMs, turn); opts.cast('round', roundView());
+    const p = opts.prize(), wallets = new Set(seats.filter((x) => x.eligible && x.wallet).map((x) => x.wallet)).size, seed = crypto.randomBytes(32).toString('hex');
+    round = { n, seed, seats, g: S.newGame(seed, seats.length), prize: { lamports: wallets >= p.need ? p.lamports : 0, pot: p.lamports ? Math.max(p.pot || 0, p.lamports) : p.pot || 0, need: p.need, damage: p.damage || 0, wallets } };
+    seats.forEach((x, i) => { if (!x.bot) { opts.tell(x.id, 'seat', { seat: i }); const l = lines.get(x.id); if (l) { l.q = []; l.ack = 0; l.credit = BURST; } } });
+    for (const l of lines.values()) l.later = []; phase = 'live'; later(c.readyMs, fight); opts.cast('round', roundView()); show([]);
   }
 
-  const awake = () => G.living(round.g).filter((p) => !round.seats[p.id].bot && opts.online(round.seats[p.id].id));
-  function pick(id, turnNo, move) {
-    if (phase !== 'live') return { error: 'There is no turn to play.' };
-    const s = round.seats.findIndex((x) => x.id === id), m = G.cleanMove(move);
-    if (s < 0) return { error: 'You are not in this round.' }; if (!round.g.players[s].alive) return { error: 'You are off the rug.' };
-    if (turnNo !== round.g.turn) return { error: 'That turn is over.' }; if (!m) return { error: 'That is not a move.' };
-    round.moves[s] = m;
-    const waitFor = awake(), ready = waitFor.filter((p) => round.moves[p.id]).length;
-    // Once everybody has picked there is nothing to wait for, but leave a moment to change your mind.
-    if (ready === waitFor.length && left() > 700) later(700, turn);
-    opts.cast('ready', { ready, of: waitFor.length, left: left() }); return { ok: true };
+  /* ---------- the fight ---------- */
+  function fight() {
+    until = 0; const t0 = performance.now(); let done = 0; for (const l of lines.values()) { l.q = []; l.credit = BURST; }
+    const wake = () => {
+      loop = setTimeout(wake, 1000 / S.TICK / 2); const due = Math.floor(((performance.now() - t0) / 1000) * S.TICK * c.rate);
+      try { if (due - done > 15 * c.rate) done = due - Math.ceil(c.rate); while (done < due && phase === 'live') { done++; tick(); } } catch (e) { console.error('Round stopped:', e); reset(); }
+    }; wake();
   }
-
-  function turn() {
-    const { g, moves } = round;
-    for (const p of G.living(g)) if (round.seats[p.id].bot) moves[p.id] = botMove(g, p);
-    const played = {}; Object.keys(moves).forEach((k) => { if (moves[k]) played[k] = moves[k]; });
-    round.log.push(played); round.moves = {};
-    const ev = G.playTurn(g, played), done = G.over(g);
-    if (done) later(c.actMs + 300, finish); else later(c.actMs + (awake().length ? c.turnMs : c.quickMs), turn); // with only bots left, get on with it
-    opts.cast('turn', { ev, left: left(), ...G.view(g) });
+  function tick() {
+    const { g, seats } = round;
+    for (const p of g.players) {
+      if (!p.alive) continue; const x = seats[p.id]; if (x.bot) { S.act(g, p, x.think(g, p)); continue; }
+      const l = lines.get(x.id); if (!l) continue;
+      // One input a tick. A few late ones may be caught up, but over time nobody gets more turns than there were ticks.
+      l.credit = Math.min(BURST, l.credit + 1); for (let i = 0; i < 3 && l.q.length && l.credit >= 1 && p.alive; i++) { const inp = l.q.shift(); l.credit--; l.ack = inp.seq; S.act(g, p, inp); if (l.q.length < 2) break; }
+    }
+    S.advance(g); const ev = g.ev; g.ev = []; show(ev); if (S.over(g)) finish();
+  }
+  // Whoever is worth watching: the living player with the most knockouts, people before bots, and nobody who has closed the page.
+  function star() { const { g, seats } = round; if (round.star != null && g.players[round.star].alive && g.t - round.starAt < 12) return g.players[round.star]; const dull = (p) => (seats[p.id].bot ? 1 : lines.has(seats[p.id].id) ? 0 : 2), p = S.living(g).sort((a, b) => dull(a) - dull(b) || b.kills - a.kills)[0] || g.players[0]; round.star = p.id; round.starAt = g.t; return p; }
+  function show(ev) {
+    const { g, seats } = round, zone = S.zoneAt(g.rings, g.t), made = new Map(), who = star(), near = (a, x, z, d) => Math.abs(a.x - x) < d && Math.abs(a.z - z) < d;
+    const eyes = (p, ack) => { // one view for each pair of eyes, shared by everybody watching through them
+      const key = p.id + ':' + ack; if (made.has(key)) return made.get(key);
+      const list = ev.filter((e) => e.k === 'kill' || e.k === 'item' || e.k === 'take' || near(p, e.x, e.z, EARSHOT)); const out = [Buffer.from(W.packView(g, p, ack, zone, g.players.filter((q) => q !== p && q.alive && near(p, q.x, q.z, SIGHT)))), list.length ? JSON.stringify(list, (k, v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v)) : null]; made.set(key, out); return out;
+    };
+    const send = (l, [view, list]) => { if (l.ws.readyState !== 1) return; if (list) l.ws.send(list); if (l.ws.bufferedAmount < 16384) l.ws.send(view); else if (l.ws.bufferedAmount > 1048576) l.ws.terminate(); }; // a slow line skips views, never events
+    const at = Date.now();
+    for (const [id, l] of lines) {
+      const s = seatOf(id); if (s >= 0) { send(l, eyes(g.players[s].alive ? g.players[s] : who, g.players[s].alive ? l.ack : 0)); continue; }
+      // People who are only watching see it a few seconds late, so a second window is no use as a spy.
+      l.later.push([at + c.lateMs / c.rate, eyes(who, 0)]); while (l.later.length && l.later[0][0] <= at) send(l, l.later.shift()[1]);
+    }
   }
 
   function finish() {
-    const { g, seats, prize } = round, rank = G.ranking(g);
+    clearTimeout(loop); const { g, seats, prize } = round, rank = S.ranking(g), place = []; rank.forEach((i, k) => { place[i] = k + 1; });
     // The prize goes to the best placed signed-in wallet, so a guest or a bot can win the round but never the money.
-    const w = prize.lamports > 0 ? rank.find((i) => seats[i].eligible && seats[i].wallet) : undefined;
-    const result = { n: round.n, at: Date.now(), seed: round.seed, commit: round.commit, turns: g.turn, winner: rank[0], rank, people: seats.map((x, i) => ({ ...person(x), kos: g.players[i].kos })), prize, paid: w === undefined ? null : { seat: w, wallet: seats[w].wallet, lamports: prize.lamports } };
+    // It has to have fought, too: otherwise the way to win is to open many windows and leave them alone.
+    const w = prize.lamports > 0 ? rank.find((i) => seats[i].eligible && seats[i].wallet && g.players[i].dealt >= prize.damage) : undefined;
+    const result = { n: round.n, at: Date.now(), seconds: Math.round(g.t), winner: rank[0], rank, people: seats.map((x, i) => { const p = g.players[i]; return { ...person(x), place: place[i], kos: p.kills, damage: Math.round(p.dealt), shots: p.fired, hits: p.hits }; }), prize, paid: w === undefined ? null : { seat: w, wallet: seats[w].wallet, lamports: prize.lamports } };
     phase = 'over'; n++;
-    lastOver = { ...result, note: null }; try { const r = opts.onEnd({ ...result, log: round.log, seats }); if (r && r.note) lastOver.note = r.note; } catch (e) { console.error('Could not save round ' + round.n + ':', e); lastOver.paid = null; lastOver.note = 'The prize could not be recorded, so it stays in the pot.'; }
+    lastOver = { ...result, note: prize.lamports > 0 && w === undefined ? 'Nobody signed in did the ' + prize.damage + ' damage it takes to win the prize, so it stays in the pot.' : null }; try { const r = opts.onEnd({ ...result, seats }); if (r && r.note) lastOver.note = r.note; } catch (e) { console.error('Could not save round ' + round.n + ':', e); lastOver.paid = null; lastOver.note = 'The prize could not be recorded, so it stays in the pot.'; }
     later(c.overMs, reset); opts.cast('over', lastOver);
   }
-  function reset() { clearTimeout(timer); phase = 'lobby'; until = 0; round = null; consider(); }
+  function reset() { clearTimeout(timer); clearTimeout(loop); phase = 'lobby'; until = 0; round = null; consider(); }
+
+  /* ---------- connections ---------- */
+  function connect(id, ws) {
+    const old = lines.get(id); if (!old && lines.size >= c.watchers + c.max) return ws.close(1013, 'full'); if (old) old.ws.close(4000, 'replaced');
+    const l = { ws, q: [], ack: 0, credit: BURST, later: [] }; lines.set(id, l);
+    ws.on('message', (d, binary) => { if (!binary || l.q.length >= 30) return; const b = Buffer.isBuffer(d) ? d : Buffer.from(d), i = W.readInput(new DataView(b.buffer, b.byteOffset, b.byteLength)); if (i && i.seq > l.ack && (!l.q.length || i.seq > l.q[l.q.length - 1].seq)) l.q.push(i); });
+    ws.on('close', () => { if (lines.get(id) === l) lines.delete(id); }); ws.on('error', () => ws.terminate());
+  }
 
   return {
-    join, leave, pick, snapshot, lobby: lobbyView,
-    get phase() { return phase; }, get n() { return n; }, get playing() { return round ? round.seats.filter((x) => !x.bot).length : 0; },
-    seated: (id) => !!round && phase === 'live' && round.seats.some((x) => x.id === id),
-    close(v) { shut = !!v; if (shut) for (const id of [...queue.keys()]) { queue.delete(id); opts.tell(id, 'left', { why: 'The rug is rolled up for now.' }); } consider(); },
-    get shut() { return shut; }, stop() { clearTimeout(timer); },
+    join, leave, snapshot, connect,
+    get phase() { return phase; }, get n() { return n; }, get round() { return round; },
+    close(v) { shut = !!v; if (shut) for (const id of [...queue.keys()]) { queue.delete(id); opts.tell(id, 'left', { why: 'The rooftop is closed for now.' }); } consider(); },
+    get shut() { return shut; }, stop() { clearTimeout(timer); clearTimeout(loop); for (const l of lines.values()) l.ws.close(1001); },
   };
 }
 module.exports = { makeArena };

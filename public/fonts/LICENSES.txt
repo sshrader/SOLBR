@@ -1,10 +1,10 @@
-Chango and Familjen Grotesk, used under the SIL Open Font License 1.1.
+Bungee and Familjen Grotesk, used under the SIL Open Font License 1.1.
 
-Copyright (c) 2011 Fontstage (info@fontstage.com), with Reserved Font Names, 'Chango'
+Copyright 2023 The Bungee Project Authors (https://github.com/djrrb/Bungee)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
-http://scripts.sil.org/OFL
+https://openfontlicense.org
 
 
 -----------------------------------------------------------

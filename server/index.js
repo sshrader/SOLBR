@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
+const { WebSocketServer } = require('ws');
 const core = require('./core');
 const launch = require('./launch');
 const { makeArena } = require('./arena');
@@ -30,18 +31,18 @@ function stream(req, res, who) {
 setInterval(() => cast('beat', open), 20000).unref(); // keeps proxies from closing a quiet connection
 
 /* ---------- the pot, the rounds and the records ---------- */
-let potTimer = null; const potView = () => ({ ...treasury.view(), coin: coinView() });
+let potTimer = null; const potView = () => ({ damage: num('PRIZE_DAMAGE', 30, 0, 1000), ...treasury.view(), coin: coinView() });
 const treasury = makeTreasury({ coins: launch.coins, log, onChange: () => { clearTimeout(potTimer); potTimer = setTimeout(() => cast('pot', potView()), 200); } });
 const recordStore = store('rounds-' + cfg().cluster + '.json'), rec = Object.assign({ n: 0, rounds: [], players: {} }, recordStore.read());
 const arena = makeArena({
   cast, tell, online, first: Math.max(rec.n, treasury.lastRound()) + 1, // a round number is never used twice, because prizes are filed under it
-  cfg: { lobbyMs: num('LOBBY_SECONDS', 25, 0.05, 600) * 1000, turnMs: num('TURN_SECONDS', 5, 0.05, 60) * 1000, actMs: num('ACT_MS', 1500, 0, 5000), overMs: num('OVER_SECONDS', 12, 0.05, 120) * 1000, quickMs: num('QUICK_MS', 2600, 5, 10000), least: off('BOTS') ? 2 : 1, fill: off('BOTS') ? 2 : num('FILL_TO', 12, 2, 48), max: num('MAX_PLAYERS', 48, 2, 48), perIp: num('PER_IP', 2, 1, 1000) },
-  prize: () => ({ pot: treasury.pot(), ...treasury.prize() }),
+  cfg: { lobbyMs: num('LOBBY_SECONDS', 25, 0.05, 600) * 1000, overMs: num('OVER_SECONDS', 11, 0.05, 120) * 1000, readyMs: num('READY_SECONDS', 3, 0, 30) * 1000, rate: num('SIM_RATE', 1, 0.1, 200), least: off('BOTS') ? 2 : 1, fill: off('BOTS') ? 2 : num('FILL_TO', 12, 2, 32), max: num('MAX_PLAYERS', 24, 2, 32), perIp: num('PER_IP', 2, 1, 1000) },
+  prize: () => ({ damage: num('PRIZE_DAMAGE', 30, 0, 1000), pot: treasury.pot(), ...treasury.prize() }),
   onEnd(r) {
     // The money first. If the prize cannot be written down this throws, and the page is told it stays in the pot.
     const p = r.paid ? treasury.award(r.n, r.paid.wallet, r.paid.lamports) : null;
     try {
-      rec.n = r.n; rec.rounds.push({ n: r.n, at: r.at, seed: r.seed, commit: r.commit, turns: r.turns, rank: r.rank, people: r.people, prize: r.prize, paid: r.paid, log: r.log }); rec.rounds = rec.rounds.slice(-60);
+      rec.n = r.n; rec.rounds.push({ n: r.n, at: r.at, seconds: r.seconds, rank: r.rank, people: r.people, prize: r.prize, paid: r.paid }); rec.rounds = rec.rounds.slice(-60);
       r.seats.forEach((s, i) => { if (!s.wallet) return; const x = rec.players[s.wallet] || (rec.players[s.wallet] = { rounds: 0, wins: 0, kos: 0, won: 0 }); x.name = s.name; x.at = r.at; x.rounds++; x.kos += r.people[i].kos; if (r.winner === i) x.wins++; if (p && r.paid.seat === i) x.won += p.lamports; });
       recordStore.write(rec);
     } catch (e) { log('Could not save the records: ' + e.message); }
@@ -69,7 +70,6 @@ const play = {
     const r = arena.join({ id: who.id, name, wallet: who.wallet, ip: clientIp(req), eligible: ok }); send(res, r.error ? 409 : 200, { ...r, note });
   },
   leave(req, res, who) { send(res, 200, arena.leave(who.id)); },
-  pick(req, res, who, b) { const r = arena.pick(who.id, b.turn, b.move); send(res, r.error ? 409 : 200, r); },
   nonce(req, res, who, b) {
     if (!isKey(b.wallet)) return send(res, 400, { error: 'That is not a wallet address.' }); if (limited('nonce:' + clientIp(req), 60)) return send(res, 429, { error: 'Too many tries. Wait a while.' });
     const n = core.newNonce(b.wallet); send(res, 200, { nonce: n, message: core.signInText(hostOf(req), b.wallet, n) });
@@ -90,7 +90,7 @@ const office = {
     if (DATA_DIR !== '/data' && !process.env.DATA_DIR) warn.push('There is no volume, so prizes waiting to be paid and all records are lost on each deploy. Attach one at /data.');
     if (!core.privateRpc()) warn.push('Using the public RPC, which often refuses. Set ' + (isMain() ? 'RPC_URL.' : 'DEVNET_RPC_URL.'));
     if (isMain() && !env('PUBLIC_URL')) warn.push('Set PUBLIC_URL to the site\u2019s https address.');
-    send(res, 200, { cluster: c.cluster, warn, pot: potView(), rules: treasury.rules(), ...treasury.office(), coins: launch.coins(), shut: arena.shut, phase: arena.phase, watching: open, round: arena.n, maxBuy: c.maxBuy, program: core.PROGRAMS[c.cluster], platformId: c.platformId, pump: treasury.address ? { wallet: treasury.address, bps: c.prizeShareBps } : null });
+    send(res, 200, { cluster: c.cluster, warn, pot: potView(), rules: treasury.rules(), ...treasury.office(), aim: Object.fromEntries(rec.rounds.filter((x) => x.paid).map((x) => { const p = x.people[x.paid.seat]; return [x.n, { name: p.name, place: p.place, kos: p.kos, shots: p.shots, hits: p.hits, seconds: x.seconds }]; })), coins: launch.coins(), shut: arena.shut, phase: arena.phase, watching: open, round: arena.n, maxBuy: c.maxBuy, program: core.PROGRAMS[c.cluster], platformId: c.platformId, pump: treasury.address ? { wallet: treasury.address, bps: c.prizeShareBps } : null });
   },
   async claim(req, res) { const r = await treasury.claim(); send(res, r.error ? 409 : 200, r); },
   payout(req, res, b) { const r = treasury.decide(Number(b.round), b.what); send(res, r.error ? 409 : 200, r); },
@@ -109,10 +109,10 @@ function file(req, res, f, extra) {
   if (/\.(js|css|svg)$/.test(ext) && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) { const k = f + etag; if (!zipped.has(k)) zipped.set(k, zlib.gzipSync(fs.readFileSync(f))); h['Content-Encoding'] = 'gzip'; h.Vary = 'Accept-Encoding'; res.writeHead(200, h); return res.end(zipped.get(k)); }
   res.writeHead(200, h); res.end(fs.readFileSync(f));
 }
-const TITLES = { index: 'SOLBR: last one on the rug', rules: 'How SOLBR works', office: 'Office' };
+const TITLES = { index: 'SOLBR: last one on the roof', rules: 'How SOLBR works', office: 'Office' };
 function page(req, res, name, who) {
-  let html = fs.readFileSync(path.join(PUBLIC, name + '.html'), 'utf8'); const t = TITLES[name], d = 'A Solana battle royale on a flying rug that keeps getting pulled. Free to play. The coin\u2019s fees are the prize.', base = baseUrl(req);
-  html = html.replace('<!--HEAD-->', () => `<title>${esc(t)}</title><meta name="description" content="${esc(d)}"><meta property="og:title" content="${esc(t)}"><meta property="og:description" content="${esc(d)}"><meta property="og:url" content="${esc(base)}"><meta name="twitter:card" content="summary"><meta name="theme-color" content="#8fd0e8"><link rel="icon" href="/favicon.svg" type="image/svg+xml">`).split('%B%').join(BUILD);
+  let html = fs.readFileSync(path.join(PUBLIC, name + '.html'), 'utf8'); const t = TITLES[name], d = 'A battle royale shooter on the rooftops of a neon city. Free to play in your browser. The coin\u2019s fees are the prize.', base = baseUrl(req);
+  html = html.replace('<!--HEAD-->', () => `<title>${esc(t)}</title><meta name="description" content="${esc(d)}"><meta property="og:title" content="${esc(t)}"><meta property="og:description" content="${esc(d)}"><meta property="og:url" content="${esc(base)}"><meta name="twitter:card" content="summary"><meta name="theme-color" content="#1c1250"><link rel="icon" href="/favicon.svg" type="image/svg+xml">`).split('%B%').join(BUILD);
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache', ...PAGE, ...(who ? {} : { 'Set-Cookie': cookieFor(req, { id: crypto.randomBytes(9).toString('hex') }) }) }); res.end(html);
 }
 
@@ -124,7 +124,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/health') return send(res, 200, { ok: true });
       if (p === '/api/stream') return who ? stream(req, res, who) : send(res, 401, { error: 'Reload the page.' });
       if (p === '/api/state') return send(res, 200, hello(who || { id: '' }));
-      if (p === '/api/rounds') return send(res, 200, rec.rounds.slice().reverse().map(({ log: l, ...r }) => r));
+      if (p === '/api/rounds') return send(res, 200, rec.rounds.slice().reverse());
       if ((m = /^\/api\/round\/(\d+)$/.exec(p))) { const r = rec.rounds.find((x) => x.n === Number(m[1])); return r ? send(res, 200, r) : send(res, 404, { error: 'That round is not kept any more.' }); }
       if ((m = /^\/images\/([a-f0-9]{16}\.png)$/.exec(p))) return file(req, res, path.join(IMG_DIR, m[1]), { 'Access-Control-Allow-Origin': '*' });
       if ((m = /^\/metadata\/([a-f0-9]{16}\.json)$/.exec(p))) return file(req, res, path.join(META_DIR, m[1]), { 'Access-Control-Allow-Origin': '*' });
@@ -141,6 +141,14 @@ const server = http.createServer(async (req, res) => {
     if ((m = /^\/api\/([a-z]+)$/.exec(p)) && Object.hasOwn(play, m[1])) { if (!who) return send(res, 401, { error: 'Reload the page. It needs cookies to know who you are.' }); const b = await jsonBody(req, res, 2048); if (b) await play[m[1]](req, res, who, b); return; }
     send(res, 404, { error: 'Not found.' });
   } catch (e) { log('Request failed:', e.message); if (!res.headersSent) send(res, e instanceof URIError ? 400 : 500, { error: 'That did not work.' }); else res.end(); }
+});
+// The fight itself runs over a WebSocket, for visitors with our cookie coming from our own page.
+const sockets = new WebSocketServer({ noServer: true, maxPayload: 64, perMessageDeflate: false }), wsPerIp = new Map();
+server.on('upgrade', (req, socket, head) => {
+  const refuse = (m) => { socket.write('HTTP/1.1 ' + m + '\r\nConnection: close\r\n\r\n'); socket.destroy(); }; socket.on('error', () => {});
+  let origin = ''; try { origin = new URL(req.headers.origin).host; } catch (e) { /* none */ } const who = whoIs(req), ip = clientIp(req), k = wsPerIp.get(ip) || 0;
+  if (req.url !== '/play') return refuse('404 Not Found'); if (!who || (origin !== req.headers.host && origin !== hostOf(req))) return refuse('403 Forbidden'); if (k >= 12) return refuse('429 Too Many Requests');
+  sockets.handleUpgrade(req, socket, head, (ws) => { wsPerIp.set(ip, (wsPerIp.get(ip) || 0) + 1); ws.on('close', () => { const m = wsPerIp.get(ip) - 1; if (m > 0) wsPerIp.set(ip, m); else wsPerIp.delete(ip); }); arena.connect(who.id, ws); });
 });
 server.keepAliveTimeout = 65000;
 server.listen(PORT, () => { log('SOLBR on ' + PORT + ', ' + cfg().cluster + (treasury.address ? ', prize wallet ' + treasury.address + ', payouts ' + treasury.rules().mode : ', no prize wallet')); treasury.start(); });
