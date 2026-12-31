@@ -19,7 +19,7 @@ const rules = () => ({
   min: lamports('MIN_PRIZE_SOL', 0.05, 0.002, 1000),     // smaller pots roll over
   max: lamports('MAX_PRIZE_SOL', 5, 0.002, 1000),        // whatever goes wrong, one round never pays more than this
   reserve: lamports('RESERVE_SOL', 0.02, 0.005, 100),    // stays in the wallet for network fees
-  need: Math.round(num('MIN_WALLETS', 4, 2, 48)),        // signed-in wallets a round needs before it pays
+  need: Math.round(num('MIN_WALLETS', 4, isMain() ? 2 : 1, 48)),        // signed-in wallets a round needs before it pays
   claimMin: lamports('MIN_CLAIM_SOL', 0.01, 0.001, 100), // not worth a transaction below this
 });
 

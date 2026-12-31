@@ -6,14 +6,24 @@ Everybody parachutes in with a Blaster. Search the houses, barns and camps for a
 
 Earlier versions are on their own branches: `neon-rooftops` (the same shooter on a small city roof) and `last-one-on-the-rug` (turn-based).
 
-## Try it
+## Try it on your own computer
+
+Works on Windows, Mac and Linux. Needs [Node.js](https://nodejs.org) 20 or newer. Nothing here costs anything.
 
 ```
 npm install
-npm run dev
+npm run demo
 ```
 
-Open http://localhost:3000. Join, and bots fill the empty seats. `/office` takes any password in `npm run dev`. Delete `data` to start over.
+**`npm run demo`** needs no Solana at all. A pretend chain runs inside the program: fees arrive every few seconds, get claimed each minute, and winners get "paid" in pretend SOL. Open http://localhost:3000, sign in with Phantom and win a round. The office is at `/office`, with any password.
+
+**`npm run dev`** is the same site on devnet, with real transactions in test SOL. Run `npm run wallet` first; it finds `prize-wallet.json` by itself. Other settings go in a file called `.env`, one `NAME=value` a line:
+
+```
+DEVNET_RPC_URL=https://your-devnet-rpc
+```
+
+Both need only one signed-in wallet for a round to pay, so you can test alone. Neither will ever run on mainnet. Delete `data` to start over.
 
 ## Put it on Railway
 
@@ -23,6 +33,8 @@ Open http://localhost:3000. Join, and bots fill the empty seats. `/office` takes
 4. Set the variables below, then Settings, Networking, Generate Domain, and set `PUBLIC_URL` to that address.
 
 ### Test on devnet first
+
+You can do all of this on your own computer with `npm run dev` and save the hosting. Or on Railway:
 
 Set `ADMIN_TOKEN`, `PRIZE_WALLET_KEY`, `PUBLIC_URL` and `DEVNET_RPC_URL`. Then:
 
