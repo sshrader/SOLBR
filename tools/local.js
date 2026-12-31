@@ -7,7 +7,7 @@ const root = path.join(__dirname, '..'), demo = process.argv[2] === 'demo', set 
 
 if (!demo && fs.existsSync('.env')) for (const line of fs.readFileSync('.env', 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)) { const m = /^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line); if (m) set(m[1], m[2].replace(/^(["'])(.*)\1$/, '$2')); }
 if (process.env.CLUSTER === 'mainnet') console.log('CLUSTER=mainnet is ignored here. Local runs use test SOL only.');
-process.env.CLUSTER = 'devnet'; process.env.ADMIN_OPEN = '1'; set('DATA_DIR', path.join(root, demo ? 'data-demo' : 'data')); set('MIN_WALLETS', '1'); set('PORT', '3000');
+process.env.CLUSTER = 'devnet'; process.env.ADMIN_OPEN = '1'; set('DATA_DIR', path.join(root, demo ? 'data-demo' : 'data')); set('MIN_WALLETS', '1'); set('MIN_CLAIM_SOL', '0.001'); set('PORT', '3000');
 execFileSync(process.execPath, ['build.mjs'], { stdio: ['ignore', 'ignore', 'inherit'] });
 
 (async () => {

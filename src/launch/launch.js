@@ -11,6 +11,7 @@ import { checkLaunchTx, MAX_BATCH } from './guard.js';
 import { vaultPair, swapKeys, withUpgradedVaults } from './vaults.js';
 import { PUBLIC_DEVNET, signInTime, explorerTx, message, open, phase, sendAndPoll, signAndSend } from './common.js';
 import { launchPumpBatch } from './pump.js';
+export { testTrade } from './trade.js';
 export { addPumpSplit, pumpCoinFees, payOutPumpFees, pumpCreatorFees, claimPumpCreatorFees } from './pump.js';
 
 const COST_PER_COIN = 0.03; // rough rent and network fees for one launch, in SOL

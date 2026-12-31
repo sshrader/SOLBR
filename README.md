@@ -23,6 +23,8 @@ npm run demo
 DEVNET_RPC_URL=https://your-devnet-rpc
 ```
 
+To get some fees to claim, launch a coin in `/office` and press **Test trade** beside it. That buys and sells it a few times from your own wallet (devnet only). Fees from your first buy at launch go to the launch wallet, not the pot, because they come before the split.
+
 Both need only one signed-in wallet for a round to pay, so you can test alone. Neither will ever run on mainnet. Delete `data` to start over.
 
 ## Put it on Railway
@@ -39,7 +41,7 @@ You can do all of this on your own computer with `npm run dev` and save the host
 Set `ADMIN_TOKEN`, `PRIZE_WALLET_KEY`, `PUBLIC_URL` and `DEVNET_RPC_URL`. Then:
 
 1. Send the prize wallet about 0.5 devnet SOL. The pot shows up on the front page.
-2. In `/office`, launch a test coin on pump.fun from a different wallet, trade it a little, and press **Claim fees now**. The pot should grow.
+2. In `/office`, launch a test coin on pump.fun from a different wallet, press **Test trade** beside it, and then **Claim fees now**. The pot should grow.
 3. Set `MIN_WALLETS=2`, play a round from two browsers with two wallets, and check that the winner was paid.
 
 ### Go live
